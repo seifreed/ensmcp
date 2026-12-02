@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Dependencias bloqueadas actualizadas por avisos de seguridad: `urllib3` 2.8.0, `pyjwt` 2.15.1, `filelock` 4.3.2, `certifi` 2026.11.20, `msgpack` 1.2.4, `opentelemetry-api` 1.45.3 y `black` 26.10.1.
+- CI en Windows: la instalación desde `pylock.toml` usa `python -m pip`, porque el lock fija también `pip` y Windows no deja que `pip.exe` se sustituya a sí mismo.
 - Adaptación al ENS Navegable reconstruido (diciembre de 2026): la página ya no sirve `#tablaResumen`, `requisitos.js` ni `norms/ens.js` (todos devuelven 404) y publica cada medida como datos estructurados en `window.ENS_DATA_PARTS` dentro de `/ens-navegable-app/index.html`. `--check-updates`, `--live` y `scripts/capture_dom.py` vuelven a funcionar leyendo ese global desde la propia página.
 - Snapshot regenerado desde la web nueva. Las 73 medidas, las 18 categorías, sus títulos, dimensiones y celdas de aplicabilidad no cambian; el texto del RD sólo cambia en saltos de línea.
 - El cuestionario CCN-STIC 808 pasa a la edición que sirve el sitio: una comprobación por medida o refuerzo con sus subpreguntas (638 preguntas, 204 esenciales). Cada pregunta se exige desde el nivel en que la tabla del RD pide lo que comprueba, y `code` es ahora esa comprobación (`op.acc.5.r1`) en vez de la etiqueta "1.1". La edición nueva no trae notas aclaratorias, así que `note` llega vacío.

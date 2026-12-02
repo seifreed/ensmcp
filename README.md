@@ -240,8 +240,8 @@ git clone https://github.com/seifreed/ensmcp.git
 cd ensmcp
 python3 -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r pylock.toml   # versiones exactas, verificadas por hash
-pip install -e . --no-deps   # el propio paquete, sin re-resolver
+python -m pip install -r pylock.toml   # versiones exactas, verificadas por hash
+python -m pip install -e . --no-deps   # el propio paquete, sin re-resolver
 patchright install chromium
 ```
 

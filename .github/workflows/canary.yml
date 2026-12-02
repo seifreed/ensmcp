@@ -27,8 +27,8 @@ jobs:
           chrome-version: stable
       # Ubuntu images restrict unprivileged Chromium user namespaces.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pip install -r pylock.toml
-      - run: pip install -e . --no-deps
+      - run: python -m pip install -r pylock.toml
+      - run: python -m pip install -e . --no-deps
       - run: patchright install-deps chromium
       - run: patchright install chromium
       # The full suite enforces --cov-fail-under=100, including live checks.

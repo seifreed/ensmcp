@@ -41,8 +41,8 @@ jobs:
       # pylock.toml, so a tampered or yanked-and-replaced release cannot slip
       # into CI. The local package goes in separately with --no-deps so it does
       # not drag an unlocked resolution back in.
-      - run: pip install -r pylock.toml
-      - run: pip install -e . --no-deps
+      - run: python -m pip install -r pylock.toml
+      - run: python -m pip install -e . --no-deps
       - run: black --check .
       - run: ruff check .
       - run: mypy .
@@ -78,8 +78,8 @@ jobs:
       # https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pip install -r pylock.toml
-      - run: pip install -e . --no-deps
+      - run: python -m pip install -r pylock.toml
+      - run: python -m pip install -e . --no-deps
       # System libraries for Chromium; only Linux needs (or supports) this step.
       - if: runner.os == 'Linux'
         run: patchright install-deps chromium
