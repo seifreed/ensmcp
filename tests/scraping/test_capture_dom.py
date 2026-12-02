@@ -11,30 +11,28 @@ mensaje tiene que decirlo.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from capture_dom import _capture_measure_detail, _content_frame, capture
-from patchright.async_api import Error as PlaywrightError
+from capture_dom import _content_frame, capture
 
 from ensmcp.scraping.errors import MeasurePageStructureError
 from ensmcp.scraping.persistent_context import PersistentBrowserContext
-from ensmcp.scraping.selectors import (
-    CONTENT_IFRAME_URL_FRAGMENT,
-    SUMMARY_TABLE_SELECTOR,
-)
+from ensmcp.scraping.selectors import CONTENT_IFRAME_URL_FRAGMENT, DATA_GLOBAL
 from tests.support import (
     CONTENT_PAGE_FILENAME,
-    MEASURE_TABLE_HTML,
-    NO_TABLE_HTML,
+    MEASURE,
+    NO_DATA_HTML,
     OUTER_IFRAME_HTML,
     OUTER_PAGE_FILENAME,
-    REINFORCED_MEASURE_ROW_HTML,
+    REINFORCED_MEASURE,
     check,
+    data_page,
+    ens_data,
     leftover_profiles,
     local_site,
-    table_html,
 )
 
 
@@ -65,14 +63,12 @@ async def test_a_page_without_the_content_frame_says_so() -> None:
         await browser.close()
 
 
-async def test_a_content_frame_without_the_summary_table_says_so() -> None:
-    # La otra mitad del mismo fallo, y la que faltaba: el frame de contenido
-    # resuelve, pero `#tablaResumen` no aparece —un rediseño, o la tabla que el
-    # script del propio frame nunca llega a inyectar—. Salía el `TimeoutError`
-    # pelado de Patchright, que no nombra ni la página ni el frame, en la
-    # herramienta cuyo trabajo es diagnosticar qué sirve el sitio.
-    # `LiveSession._wait_for_summary_table` convierte este mismo caso.
-    files = {OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML, CONTENT_PAGE_FILENAME: NO_TABLE_HTML}
+async def test_a_content_frame_without_the_data_says_so() -> None:
+    # La otra mitad del mismo fallo: el frame de contenido resuelve, pero sus
+    # datos no llegan —un rediseño, o el script del propio frame que nunca los
+    # publica—. El mensaje tiene que nombrar el frame y lo que faltó, como hace
+    # `LiveSession._wait_for_data` con este mismo caso.
+    files = {OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML, CONTENT_PAGE_FILENAME: NO_DATA_HTML}
     browser = PersistentBrowserContext(headless=True, channel=None)
     try:
         page = await browser.open()
@@ -87,7 +83,7 @@ async def test_a_content_frame_without_the_summary_table_says_so() -> None:
                 # esperar los 45 s de una captura real no prueba nada más.
                 await _content_frame(page, timeout_ms=2000)
 
-        check(excinfo.value.selector == SUMMARY_TABLE_SELECTOR, f"{excinfo.value.selector!r}")
+        check(excinfo.value.selector == DATA_GLOBAL, f"{excinfo.value.selector!r}")
         check(CONTENT_PAGE_FILENAME in str(excinfo.value), f"no nombra el frame: {excinfo.value}")
     finally:
         await browser.close()
@@ -110,7 +106,7 @@ async def test_a_failing_url_log_write_still_tears_the_browser_down() -> None:
     before = leftover_profiles()
     files = {
         OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML,
-        CONTENT_PAGE_FILENAME: table_html(REINFORCED_MEASURE_ROW_HTML),
+        CONTENT_PAGE_FILENAME: data_page(REINFORCED_MEASURE),
     }
     with TemporaryDirectory() as temporary:
         output_dir = Path(temporary) / "captura"
@@ -129,24 +125,21 @@ async def test_a_failing_url_log_write_still_tears_the_browser_down() -> None:
     check(not leaked, f"la escritura fallida se dejó el navegador: {sorted(leaked)}")
 
 
-async def test_a_failing_detail_click_is_recorded_and_propagated() -> None:
-    """La captura conserva el diagnóstico sin convertir el fallo en éxito."""
-    files = {OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML, CONTENT_PAGE_FILENAME: MEASURE_TABLE_HTML}
-    browser = PersistentBrowserContext(headless=True, channel=None)
-    try:
-        page = await browser.open()
+async def test_a_capture_writes_the_pages_the_data_and_the_response_log() -> None:
+    files = {OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML, CONTENT_PAGE_FILENAME: data_page(MEASURE)}
+    with TemporaryDirectory() as temporary:
+        output_dir = Path(temporary) / "captura"
         with local_site(files) as base_url:
-            await page.goto(f"{base_url}/{OUTER_PAGE_FILENAME}", wait_until="networkidle")
-            frame = await _content_frame(page)
-        await page.goto("about:blank")
+            await capture(
+                output_dir, f"{base_url}/{OUTER_PAGE_FILENAME}", headless=True, channel=None
+            )
 
-        with TemporaryDirectory() as temporary:
-            output_dir = Path(temporary)
-            with pytest.raises(PlaywrightError):
-                await _capture_measure_detail(frame, output_dir)
-
-            error = output_dir / "measure-detail-error.txt"
-            check(error.is_file(), "el fallo no dejó measure-detail-error.txt")
-            check(bool(error.read_text(encoding="utf-8")), "el diagnóstico del clic quedó vacío")
-    finally:
-        await browser.close()
+        written = sorted(path.name for path in output_dir.iterdir())
+        check(
+            written == ["content-frame.html", "ens-data.json", "outer.html", "responses.txt"],
+            f"{written}",
+        )
+        data = json.loads((output_dir / "ens-data.json").read_text(encoding="utf-8"))
+        check(data == ens_data(MEASURE), "ens-data.json no es lo que publicó la página")
+        log = (output_dir / "responses.txt").read_text(encoding="utf-8")
+        check(f"200 {base_url}/{CONTENT_PAGE_FILENAME}" in log, log)

@@ -39,34 +39,30 @@ from ensmcp.__main__ import (
 )
 from ensmcp.http_transport import HTTPSettings
 from tests.support import (
-    CHOICE_MEASURE_ROW_HTML,
+    CHOICE_MEASURE,
     CONTENT_PAGE_FILENAME,
-    ENS_NORM_JS_FILENAME,
-    MEASURE_ROW_HTML,
-    MINIMAL_ENS_NORM_JS,
-    MINIMAL_REQUISITOS_JS,
+    MEASURE,
     OUTER_IFRAME_HTML,
     OUTER_PAGE_FILENAME,
-    REINFORCED_MEASURE_ROW_HTML,
-    REQUISITOS_JS_FILENAME,
+    REINFORCED_MEASURE,
     Utf8RequestHandler,
     check,
+    data_page,
     leftover_profiles,
     local_session,
     require,
-    table_html,
     threaded_http_server,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Las tres filas que sirve el sitio de abajo, una más en cada carga.
-_GROWING_ROWS = (MEASURE_ROW_HTML, REINFORCED_MEASURE_ROW_HTML, CHOICE_MEASURE_ROW_HTML)
+_GROWING_ROWS = (MEASURE, REINFORCED_MEASURE, CHOICE_MEASURE)
 
 
 @contextmanager
 def growing_content_site() -> Iterator[str]:
-    """Sirve un #tablaResumen con una fila más en cada petición de la página.
+    """Sirve unos datos con una medida más en cada petición de la página.
 
     Un servidor HTTP real sobre un socket real, no un doble. Es lo que hace
     falta para distinguir "el servidor ha vuelto a leer la página" de "el
@@ -81,11 +77,7 @@ def growing_content_site() -> Iterator[str]:
                 self._send(OUTER_IFRAME_HTML, "text/html")
             elif self.path == f"/{CONTENT_PAGE_FILENAME}":
                 state["loads"] = min(state["loads"] + 1, len(_GROWING_ROWS))
-                self._send(table_html(*_GROWING_ROWS[: state["loads"]]), "text/html")
-            elif self.path == f"/{REQUISITOS_JS_FILENAME}":
-                self._send(MINIMAL_REQUISITOS_JS, "application/javascript")
-            elif self.path == f"/{ENS_NORM_JS_FILENAME}":
-                self._send(MINIMAL_ENS_NORM_JS, "application/javascript")
+                self._send(data_page(*_GROWING_ROWS[: state["loads"]]), "text/html")
             else:
                 self.send_error(404)
 

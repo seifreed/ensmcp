@@ -74,9 +74,9 @@ def check(
     válido de 110 bytes que carga sin una queja y deja el servidor sirviendo
     cero medidas.
 
-    No es hipotético: ``LiveSession`` espera a que ``#tablaResumen`` sea
-    *visible*, no a que tenga filas, y las filas las inyecta el script del
-    propio frame después. Una carrera ahí devuelve una tabla vacía.
+    No es hipotético: el sitio ha llegado a servir la página antes que sus
+    datos —primero una tabla visible y sin filas, ahora un global que se rellena
+    por partes—, y una carrera ahí devuelve un corpus vacío.
 
     Un recuento **exacto** no vale aquí, al revés que en la guía: que el ENS
     Navegable cambie es justo lo que este script existe para recoger. Lo que se

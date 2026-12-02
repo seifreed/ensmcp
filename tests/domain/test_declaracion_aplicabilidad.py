@@ -176,13 +176,13 @@ def _scope(levels: dict[SecurityDimension, ApplicabilityLevel]) -> list[AuditReq
 
 
 def test_audit_requirements_accumulate_up_to_the_required_level() -> None:
-    # CCN-STIC 808 §5: los de "Categoría Básica" se exigen a todas las
-    # categorías, los de "Media" a MEDIA y ALTA. Un sistema medio responde
-    # ambos. op.pl.1 tiene 7 preguntas de básico y 5 de medio.
+    # CCN-STIC 808 §5: lo exigible en básica se pregunta a todas las
+    # categorías, lo de media a MEDIA y ALTA. Un sistema medio responde ambos.
+    # op.pl.1 tiene 8 preguntas de básico (la medida) y 6 de medio (su R1).
     op_pl_1 = require(next((m for m in _MEASURES if m.code == "op.pl.1"), None))
 
     medio = required_audit_requirements(op_pl_1, ApplicabilityLevel.MEDIO)
-    check(len(medio) == 12, f"esperaba 7+5=12 preguntas, hay {len(medio)}")
+    check(len(medio) == 14, f"esperaba 8+6=14 preguntas, hay {len(medio)}")
     check({r.level for r in medio} == {SystemCategory.BASICA, SystemCategory.MEDIA})
     # Y nada del tramo alto, que a un sistema medio no se le exige.
     check(all(r.level is not SystemCategory.ALTA for r in medio))
@@ -196,7 +196,7 @@ def test_reading_only_the_required_levels_section_would_lose_most_of_the_scope()
     acumulado = required_audit_requirements(op_pl_1, ApplicabilityLevel.MEDIO)
     solo_el_tramo = [r for r in op_pl_1.audit_requirements if r.level is SystemCategory.MEDIA]
     check(len(acumulado) > len(solo_el_tramo), "el acumulado tiene que ser mayor")
-    check(len(solo_el_tramo) == 5)
+    check(len(solo_el_tramo) == 6)
 
 
 def test_the_audit_scope_of_a_real_system() -> None:
@@ -211,8 +211,8 @@ def test_the_audit_scope_of_a_real_system() -> None:
     scope = _scope(levels)
 
     check(len(applicable_measures(_MEASURES, levels)) == 66)
-    check(len(scope) == 382, f"esperaba 382 preguntas, hay {len(scope)}")
-    check(sum(1 for r in scope if r.essential) == 136)
+    check(len(scope) == 572, f"esperaba 572 preguntas, hay {len(scope)}")
+    check(sum(1 for r in scope if r.essential) == 197)
 
 
 def test_a_basic_system_is_only_asked_the_first_tier() -> None:
@@ -358,7 +358,7 @@ def test_raising_any_dimension_never_takes_away_a_measure_or_a_question() -> Non
     subsume— y ``op.acc.5`` ofrece elegir entre R1..R4 en básica pero sólo entre
     R2..R4 en media, porque la opción más débil deja de valer. Las tres celdas
     de las 73 medidas están comprobadas contra la prosa del propio RD en
-    ``tests/scraping/test_norm_texts.py``, que es donde eso se afirma.
+    ``tests/scraping/test_ens_data.py``, que es donde eso se afirma.
     """
     demanded = {combo: _demanded(combo) for combo in _every_system()}
 

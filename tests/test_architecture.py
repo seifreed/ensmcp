@@ -37,8 +37,7 @@ _PURE_MODULES = (
     "snapshot/codec.py",
     "guia/codec.py",
     "scraping/parsers.py",
-    "scraping/requisitos.py",
-    "scraping/norm_texts.py",
+    "scraping/ens_data.py",
 )
 _IMPURE_ROOTS = frozenset(
     {

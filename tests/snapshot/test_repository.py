@@ -33,26 +33,22 @@ from ensmcp.snapshot.repository import (
     default_snapshot_text,
 )
 from tests.support import (
-    CHOICE_MEASURE_ROW_HTML,
+    CHOICE_MEASURE,
     CONTENT_PAGE_FILENAME,
-    ENS_NORM_JS_FILENAME,
-    HEADER_ONLY_TABLE_HTML,
-    MINIMAL_ENS_NORM_JS,
-    MINIMAL_REQUISITOS_JS,
-    NO_TABLE_HTML,
+    NO_DATA_HTML,
     OUTER_IFRAME_HTML,
     OUTER_PAGE_FILENAME,
-    REINFORCED_MEASURE_ROW_HTML,
-    REQUISITOS_JS_FILENAME,
+    REINFORCED_MEASURE,
     Utf8RequestHandler,
     check,
+    data_page,
     live_session,
     local_repository,
     local_session,
     local_site,
+    measure_entry,
     require,
     site_files,
-    table_html,
     threaded_http_server,
 )
 
@@ -60,8 +56,8 @@ _SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "src" / "ensmcp" / "data"
 
 # A fixture site whose two measures are nothing like the real Anexo II, so a
 # live check against it must report a difference from the shipped snapshot.
-_DIFFERENT_TABLE = table_html(REINFORCED_MEASURE_ROW_HTML, CHOICE_MEASURE_ROW_HTML)
-_DIFFERENT_SITE = site_files(_DIFFERENT_TABLE, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)
+_DIFFERENT_TABLE = data_page(REINFORCED_MEASURE, CHOICE_MEASURE)
+_DIFFERENT_SITE = site_files(_DIFFERENT_TABLE)
 
 
 def _shipped() -> SnapshotRepository:
@@ -337,10 +333,8 @@ async def test_a_second_check_still_reports_the_file_as_outdated() -> None:
 
 
 async def test_an_empty_live_page_does_not_replace_the_snapshot() -> None:
-    # La carrera que el docstring de `build_snapshot` describe, ejecutada: la
-    # tabla es visible en cuanto se pinta su cabecera —lo único que espera
-    # `LiveSession`— y las filas las inyecta después el script del frame. Una
-    # comprobación que cae en ese hueco leía cero filas, y el corpus vacío
+    # La forma que tiene la carrera que el docstring de `build_snapshot`
+    # describe: una página que, leída, no trae ni una medida. Ese corpus vacío
     # entraba directo en memoria: todas las tools contestaban con 0 medidas
     # mientras `snapshot_status` decía "updated", o sea "la web difiere y estoy
     # sirviéndola". Un servidor con datos perfectamente buenos en disco,
@@ -348,7 +342,7 @@ async def test_an_empty_live_page_does_not_replace_the_snapshot() -> None:
     #
     # `build_snapshot.check` se niega a *escribir* eso desde el principio; esta
     # ruta, que decide qué se **sirve**, no tenía la contraparte.
-    files = site_files(HEADER_ONLY_TABLE_HTML, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)
+    files = site_files(data_page())
     async with local_repository(files) as live:
         repository = RefreshingRepository(_shipped(), live)
 
@@ -413,7 +407,7 @@ async def test_a_failed_check_is_reported_not_raised() -> None:
 
             # The synchronous door does raise — a caller who asked explicitly
             # deserves the error...
-            with pytest.raises(Exception, match=r"tablaResumen|iframe"):
+            with pytest.raises(Exception, match="iframe"):
                 await repository.refresh()
 
             # ...but the background one only downgrades the reported status.
@@ -444,11 +438,11 @@ async def test_a_background_check_that_succeeds_swaps_the_data_in() -> None:
 
 
 async def test_closing_cancels_a_check_still_in_flight() -> None:
-    # A page whose iframe never grows a #tablaResumen keeps the scrape waiting
+    # A page whose iframe never publishes the data keeps the read waiting
     # for the whole timeout, so the check is provably still running when close()
     # cancels it. That is the shutdown path __main__ relies on: cancel the task
     # before the finally tears down the browser it is using.
-    with local_site(site_files(NO_TABLE_HTML)) as base_url:
+    with local_site(site_files(NO_DATA_HTML)) as base_url:
         async with local_session(base_url, timeout_ms=30000) as session:
             repository = RefreshingRepository(_shipped(), NavegableRepository(session))
 
@@ -511,7 +505,7 @@ async def test_live_session_is_never_started_by_serving_the_snapshot() -> None:
 
 @contextmanager
 def _versioned_site() -> Iterator[str]:
-    """Sirve un #tablaResumen que marca su número de carga en categoría y medida.
+    """Sirve unos datos que marcan su número de carga en categoría y medida.
 
     Un servidor HTTP real cuya respuesta **cambia entre peticiones**, que es lo
     único que distingue "leyó dos veces el mismo estado de la página" de "leyó
@@ -526,20 +520,9 @@ def _versioned_site() -> Iterator[str]:
             elif self.path == f"/{CONTENT_PAGE_FILENAME}":
                 state["loads"] += 1
                 label = f"carga {state['loads']}"
-                self._send(
-                    table_html(
-                        '<tr class="fondo_oscuro"><td class="fondo_oscuro">org</td>'
-                        f"<td>{label}</td></tr>",
-                        '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">org.1</td>'
-                        f"<td>{label}</td><td>Categoría</td>"
-                        "<td>aplica</td><td>aplica</td><td>aplica</td></tr>",
-                    ),
-                    "text/html",
-                )
-            elif self.path == f"/{REQUISITOS_JS_FILENAME}":
-                self._send(MINIMAL_REQUISITOS_JS, "application/javascript")
-            elif self.path == f"/{ENS_NORM_JS_FILENAME}":
-                self._send(MINIMAL_ENS_NORM_JS, "application/javascript")
+                measure = measure_entry("org.1", label, "Categoría", ("aplica",) * 3)
+                group = {"id": "org", "title": label, "parent": None}
+                self._send(data_page(measure, groups=(group,)), "text/html")
             else:
                 self.send_error(404)
 

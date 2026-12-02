@@ -359,22 +359,19 @@ class RefreshingRepository:
         so emptying a running server was strictly easier than corrupting the
         file.
 
-        It is the documented race, not a hypothesis. ``LiveSession`` waits for
-        ``#tablaResumen`` to be **visible**, and the real table is visible as
-        soon as its header renders; the rows arrive afterwards, injected by the
-        frame's own ``cargarTablaAplicabilidad()``. A check landing in that
-        window read a table of zero rows — reproduced against a fixture with a
-        header and an empty ``tbody`` — and the corpus went straight into
-        memory: every tool then answered from 0 measures while
-        ``snapshot_status`` said ``updated``, i.e. "the live page differs and I
-        am serving it". A server with perfectly good data on disk, serving
-        nothing, and reporting success.
+        It is a documented race, not a hypothesis. The site used to render a
+        visible table whose rows arrived afterwards, and a check landing in that
+        window read zero rows; the data global it serves now fills in by parts
+        just as well. Such a corpus went straight into memory: every tool then
+        answered from 0 measures while ``snapshot_status`` said ``updated``,
+        i.e. "the live page differs and I am serving it". A server with
+        perfectly good data on disk, serving nothing, and reporting success.
 
         The measures alone, not the pair ``build_snapshot`` checks: it is the
-        measures whose absence empties every tool, and a table can legitimately
-        carry measure rows with no category header above them — rows are
-        recognised by their own class, never by what precedes them, and the
-        fixtures rely on exactly that.
+        measures whose absence empties every tool, and the data can legitimately
+        carry measures with no category entry of their own — measures are filed
+        by their code, never by a category entry, and the fixtures rely on
+        exactly that.
 
         Raising is what keeps the snapshot: the background check downgrades to
         ``UNAVAILABLE`` and goes on serving it, and ``refresh_live_page`` hands

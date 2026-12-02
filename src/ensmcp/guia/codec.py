@@ -1,8 +1,8 @@
 """Pure JSON codec for the extracted CCN-STIC 808 checklist.
 
 An audit verifies the RD's articles as well as the Anexo II measures, and asks
-for documents as evidence. The site serves neither: its ``requisitos.js`` has
-73 measure blocks, no articles, and its questions carry no evidence list. Both
+for documents as evidence. The site's measure data carries no
+articles, and its questions carry no evidence list. Both
 come from the guide, extracted once by ``scripts/build_guia_808.py``.
 
 Kept apart from the snapshot on purpose. ``anexo_ii.json`` is checked byte for

@@ -2,8 +2,8 @@
 
 Only the two tests marked ``network`` hit the real site, to confirm a scrape
 and a refresh work against it end to end. Everything else — self-healing
-after the browser dies, concurrent starts, a refresh that fails midway, the
-description fetch timing out, and the ``close()`` no-op that never starts a
+after the browser dies, concurrent starts, a refresh that fails midway, and the
+``close()`` no-op that never starts a
 browser at all — runs against local fixture servers, because each one needs
 the page to misbehave in a specific way on cue.
 """
@@ -11,7 +11,6 @@ the page to misbehave in a specific way on cue.
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -23,15 +22,10 @@ from ensmcp.scraping.live_session import LiveSession
 from ensmcp.scraping.navegable_repository import NavegableRepository
 from tests.support import (
     CONTENT_PAGE_FILENAME,
-    ENS_NORM_JS_FILENAME,
-    HARNESS_GUARD_S,
-    MEASURE_TABLE_HTML,
-    MINIMAL_ENS_NORM_JS,
-    MINIMAL_REQUISITOS_JS,
-    NO_TABLE_HTML,
+    MEASURE_PAGE_HTML,
+    NO_DATA_HTML,
     OUTER_IFRAME_HTML,
     OUTER_PAGE_FILENAME,
-    REQUISITOS_JS_FILENAME,
     Utf8RequestHandler,
     check,
     leftover_profiles,
@@ -43,23 +37,15 @@ from tests.support import (
     threaded_http_server,
 )
 
-# The stalling fixture below must outlast the harness guard, so that "the
-# request never gets answered" is what the test actually exercises.
-# ``HARNESS_GUARD_S`` vive en ``tests.support`` porque hay dos tests con la misma
-# necesidad, y el otro es el de la fecha límite de ``_resolve_content_frame``.
-STALL_SECONDS = 60.0
-
 
 @contextmanager
 def mutable_content_site() -> Iterator[str]:
-    """Serve a local site whose content frame answers #tablaResumen once only.
+    """Serve a local site whose content frame publishes the ENS data once only.
 
-    A real HTTP server over a real socket (not a mock): the content page is
-    served with the summary table on its first request and without it on every
-    later one, so a page reload deterministically makes
-    ``LiveSession._wait_for_summary_table`` time out — a refresh failure —
-    while the first scrape still resolves a content frame successfully. The
-    outer page and requisitos.js are served the same on every request.
+    A real HTTP server over a real socket (not a mock): the content page
+    publishes the data on its first request and not on any later one, so a page
+    reload deterministically makes ``LiveSession._wait_for_data`` time out — a
+    refresh failure — while the first read still resolves a content frame.
     """
     state = {"content_requests": 0}
 
@@ -69,70 +55,13 @@ def mutable_content_site() -> Iterator[str]:
                 self._send(OUTER_IFRAME_HTML, "text/html")
             elif self.path == f"/{CONTENT_PAGE_FILENAME}":
                 state["content_requests"] += 1
-                body = MEASURE_TABLE_HTML if state["content_requests"] == 1 else NO_TABLE_HTML
+                body = MEASURE_PAGE_HTML if state["content_requests"] == 1 else NO_DATA_HTML
                 self._send(body, "text/html")
-            elif self.path == f"/{REQUISITOS_JS_FILENAME}":
-                self._send(MINIMAL_REQUISITOS_JS, "application/javascript")
-            elif self.path == f"/{ENS_NORM_JS_FILENAME}":
-                self._send(MINIMAL_ENS_NORM_JS, "application/javascript")
             else:
                 self.send_error(404)
 
     with threaded_http_server(_Handler) as base_url:
         yield base_url
-
-
-@contextmanager
-def stalling_requisitos_site() -> Iterator[str]:
-    """Serve a local site whose requisitos.js accepts the request but stalls.
-
-    A real HTTP server that answers the outer and content pages normally, so a
-    scrape gets as far as parsing a measure row, and then holds the
-    requisitos.js connection open without ever responding. That is what a
-    hung, throttled or hostile origin looks like from the browser's side, and
-    it is the case an in-page ``fetch`` with no abort signal waits on forever.
-    """
-
-    class _Handler(Utf8RequestHandler):
-        def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler protocol
-            if self.path == f"/{OUTER_PAGE_FILENAME}":
-                self._send(OUTER_IFRAME_HTML, "text/html")
-            elif self.path == f"/{CONTENT_PAGE_FILENAME}":
-                self._send(MEASURE_TABLE_HTML, "text/html")
-            elif self.path == f"/{REQUISITOS_JS_FILENAME}":
-                # Accept, then never answer. Daemon thread, so it cannot keep
-                # the suite alive once the test has moved on.
-                time.sleep(STALL_SECONDS)
-            else:
-                self.send_error(404)
-
-    with threaded_http_server(_Handler) as base_url:
-        yield base_url
-
-
-async def test_description_fetch_times_out_instead_of_hanging_forever() -> None:
-    # Every other browser call in LiveSession passes timeout=self._timeout_ms;
-    # the in-page requisitos.js fetch did not, and page.evaluate() takes no
-    # timeout of its own. An origin that accepts the connection and never
-    # responds therefore blocked the fetch forever — and because
-    # NavegableRepository._scrape() holds its lock across the lazy description
-    # fetch, that one stall wedged *every* later tool call too. The abort
-    # signal must cut it loose at timeout_ms.
-    with stalling_requisitos_site() as base_url:
-        async with local_session(base_url, timeout_ms=5000) as session:
-            await session.frame()
-            repository = NavegableRepository(session)
-            started = time.monotonic()
-
-            # asyncio.wait_for is only the harness guard: if the fetch still
-            # hangs, this raises TimeoutError instead of the expected
-            # PlaywrightError and the test fails loudly rather than blocking
-            # the whole suite.
-            with pytest.raises(PlaywrightError):
-                await asyncio.wait_for(repository.fetch_corpus(), timeout=HARNESS_GUARD_S)
-
-            elapsed = time.monotonic() - started
-            check(elapsed < HARNESS_GUARD_S / 2, f"fetch took {elapsed:.1f}s, expected ~5s")
 
 
 @pytest.mark.network
@@ -160,9 +89,7 @@ async def test_concurrent_start_calls_land_on_one_consistent_session() -> None:
     #
     # A local fixture site, not the live one: what is under test is the lock in
     # start(), which behaves the same whichever page is being loaded.
-    with local_site(
-        site_files(MEASURE_TABLE_HTML, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)
-    ) as base_url:
+    with local_site(site_files(MEASURE_PAGE_HTML)) as base_url:
         async with local_session(base_url) as session:
             await asyncio.gather(*(session.start() for _ in range(5)))
 
@@ -176,9 +103,7 @@ async def test_start_relaunches_after_the_browser_dies_externally() -> None:
     # first: page.is_closed() flips to True, and a plain start() afterwards
     # transparently relaunches). The next call must self-heal instead of
     # failing forever on a dead page.
-    with local_site(
-        site_files(MEASURE_TABLE_HTML, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)
-    ) as base_url:
+    with local_site(site_files(MEASURE_PAGE_HTML)) as base_url:
         async with local_session(base_url) as session:
             repository = NavegableRepository(session)
             await repository.fetch_corpus()
@@ -214,10 +139,10 @@ async def test_close_is_a_noop_when_never_started() -> None:
 
 
 async def test_refresh_failure_does_not_leave_a_stale_detached_frame_cached() -> None:
-    # The first scrape resolves a content frame (the local server serves
-    # #tablaResumen on the first content request). refresh() then reloads; the
-    # content frame's second request serves no #tablaResumen, so
-    # _wait_for_summary_table times out and refresh raises. page.reload() has
+    # The first read resolves a content frame (the local server publishes the
+    # data on the first content request). refresh() then reloads; the content
+    # frame's second request publishes nothing, so _wait_for_data times out
+    # and refresh raises. page.reload() has
     # already detached the old frame by then, so unless refresh drops the cached
     # frame first, that stale detached frame stays cached and the next
     # fetch_corpus() crashes on an opaque detached-element error instead of
@@ -232,7 +157,7 @@ async def test_refresh_failure_does_not_leave_a_stale_detached_frame_cached() ->
                 await repository.refresh()
 
             # The session must not be wedged on a detached frame: the next
-            # scrape re-resolves the content frame, finds no table again, and
+            # read re-resolves the content frame, finds no data again, and
             # raises a clear structural error rather than an opaque crash.
             with pytest.raises(MeasurePageStructureError):
                 await repository.fetch_corpus()
@@ -281,9 +206,7 @@ async def test_a_close_that_throws_still_leaves_the_session_restartable() -> Non
     Se afirma por el comportamiento —que se pueda volver a usar— y no por los
     campos.
     """
-    with local_site(site_files(MEASURE_TABLE_HTML, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)) as (
-        base_url
-    ):
+    with local_site(site_files(MEASURE_PAGE_HTML)) as (base_url):
         async with local_session(base_url) as session:
             await session.start()
             # Parar el driver por debajo hace que el cierre falle de verdad, sin

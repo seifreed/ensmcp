@@ -122,11 +122,11 @@ class AuditRequirement:
     alguno de ellos no se cumple, el auditor debe considerar la medida de
     seguridad en su conjunto como 'no implementada'".
 
-    ``code`` es la etiqueta que imprime el sitio ("1.1"), **no** un
-    identificador: dentro de una misma medida y nivel la numeración se
-    reinicia, así que "1.1" aparece cinco veces en ``op.acc.5``. La
-    identidad estable es ``position``, el orden en que el cuestionario los
-    plantea — que es además donde se ve el reinicio.
+    ``code`` es la comprobación de la guía a la que pertenece la pregunta —la
+    medida (``op.acc.5``) o uno de sus refuerzos (``op.acc.5.r1``)—, **no** un
+    identificador: cada comprobación trae su pregunta y sus subpreguntas, así
+    que ``op.acc.5`` aparece once veces. La identidad estable es ``position``,
+    el orden en que el cuestionario las plantea.
     """
 
     position: int

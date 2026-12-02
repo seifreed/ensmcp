@@ -3,8 +3,8 @@
 These functions never touch Patchright or the network — they take plain
 strings already extracted from the DOM and build domain objects. The shape
 of those strings (a "Categoría"/dimension-letters column, three Bajo/Medio/
-Alto cells) mirrors the real ``#tablaResumen`` table on ens-navegable,
-captured via a real HAR from the live site (see scripts/capture_dom.py).
+Alto cells) is the one ENS Navegable uses for each measure's ``dimensionMode``
+and ``applicability`` (see ``ens_data``).
 """
 
 from __future__ import annotations
@@ -87,21 +87,13 @@ def parse_measure(
     reinforcement_texts: Mapping[str, str] | None = None,
     audit_requirements: tuple[AuditRequirement, ...] = (),
 ) -> SecurityMeasure:
-    """Build a SecurityMeasure from one ``#tablaResumen`` measure row.
+    """Build a SecurityMeasure from one measure's code, title and table cells.
 
     ``category_code`` is derived from ``code`` (e.g. "mp.if.1" -> "mp.if"),
     matching the real table's structure instead of requiring the caller to
-    track it separately. The summary table row itself carries no free-text
-    description — ``NavegableRepository`` looks it up separately (by code,
-    from ``requisitos.js``) and passes it in; ``description`` defaults to
-    empty only for callers, such as tests, with no such lookup available.
-
-    Reinforcements and the verbatim level cells need no extra argument: both
-    are read from the ``level_cells`` this already receives, so no caller has
-    to pass or thread anything new. ``audit_requirements`` does arrive from
-    outside, like ``description``: it comes from the same requisitos.js the
-    repository already fetches, keyed by measure code. ``norm_text`` likewise,
-    from the norms/ens.js the ``reinforcement_texts`` already come out of.
+    track it separately. Reinforcements and the verbatim level cells are read
+    from ``level_cells``; the texts default to empty for callers, such as
+    tests, that only care about the table half of a measure.
     """
     return SecurityMeasure(
         code=code,

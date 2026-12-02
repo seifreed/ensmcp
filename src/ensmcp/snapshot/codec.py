@@ -144,7 +144,7 @@ def _measure_to_json(measure: SecurityMeasure) -> dict[str, Any]:
         ],
         "raw_levels": list(measure.raw_levels),
         # A list, not a sorted set: the questionnaire's own order is data (it
-        # is where the restarting "1.1" codes show their grouping), and
+        # is where a check's sub-questions follow its question), and
         # ``position`` already pins it, so the file stays deterministic.
         "audit_requirements": [
             {

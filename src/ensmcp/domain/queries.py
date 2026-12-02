@@ -211,15 +211,13 @@ def required_audit_requirements(
     """Los requisitos de auditoría exigibles a una medida en ``level``.
 
     **Acumulativo**, y no por el tramo suelto. La CCN-STIC 808 §5 clasifica cada
-    requisito por a qué categorías se exige: los de la sección "Categoría
-    Básica" son "exigible a todas las categorías", los de "Categoría Media"
-    "exigible a categorías MEDIA y ALTA", y los de "Categoría Alta" "exigible a
-    categoría ALTA". Un sistema medio, por tanto, responde los de básica **y**
-    los de media.
+    requisito por a qué categorías se exige: lo exigible en básica es
+    "exigible a todas las categorías", lo de media "a categorías MEDIA y ALTA",
+    y lo de alta "a categoría ALTA". Un sistema medio, por tanto, responde los
+    de básica **y** los de media.
 
-    El nombre de la sección engaña: "Categoría Básica" no es "para sistemas
-    básicos", es "para todos". Leerla como el tramo suelto deja fuera la mayor
-    parte del temario — 73 preguntas en vez de 382 en un sistema real.
+    Quedarse con el tramo suelto deja fuera la mayor parte del temario — 113
+    preguntas en vez de 572 en un sistema real.
     """
     return tuple(
         requirement

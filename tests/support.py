@@ -7,7 +7,7 @@ quality gate forbids silencing bandit findings via ``# nosec``, ``skips`` or
 read like normal pytest assertions without tripping B101.
 
 The rest builds fixture sites and the sessions that scrape them:
-``site_files``/``table_html`` compose the pages, ``local_site`` and
+``site_files``/``data_page`` compose the pages, ``local_site`` and
 ``threaded_http_server`` serve them over a real socket, and ``local_session``
 and ``local_repository`` point a real headless browser at the result. That is
 what lets the suite reach 100% coverage with no network and no test doubles.
@@ -19,6 +19,7 @@ import functools
 import glob
 import http.server
 import json
+import re
 import tempfile
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -26,7 +27,7 @@ from contextlib import asynccontextmanager, contextmanager
 from os import PathLike
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -36,9 +37,8 @@ from ensmcp.scraping.navegable_repository import NavegableRepository
 from ensmcp.scraping.persistent_context import DEFAULT_TIMEOUT_MS
 from ensmcp.scraping.selectors import (
     CONTENT_IFRAME_URL_FRAGMENT,
+    DATA_GLOBAL,
     ENS_NAVEGABLE_URL,
-    ENS_NORM_JS_PATH,
-    REQUISITOS_JS_PATH,
 )
 
 # El corte del arnés para un `await` que sólo puede colgarse si el código bajo
@@ -100,168 +100,136 @@ def check_invalid_json_shape(
     check(expected in str(excinfo.value), f"el mensaje no localiza el fallo: {excinfo.value}")
 
 
-def requisitos_section(code: str) -> str:
-    """One measure's block of a requisitos.js literal, the shape the real one has."""
-    return f'<div class="section-title"><span>Título ({code})</span></div>texto'
+FIXTURES_DIR = Path(__file__).parent / "scraping" / "fixtures"
+REAL_ENS_DATA_PATH = FIXTURES_DIR / "ens_data.json"
 
 
-def requisitos_section_with_a_question(code: str) -> str:
-    """The same block, but carrying one real audit question under its level.
+def real_ens_data() -> dict[str, Any]:
+    """The real ``window.ENS_DATA_PARTS``, captured by ``scripts/capture_dom.py``.
 
-    ``requisitos_section`` above has a body of plain text and therefore **no**
-    questions at all, so every offline scraper fixture served a corpus whose
-    ``audit_requirements`` were empty on purpose. Nothing offline noticed that
-    the repository merges them in — sustituir ``requirements.get(...)`` por una
-    tupla vacía dejaba la suite entera en verde — y son la mitad del corpus de
-    la que viven ``alcance_auditoria`` y ``requisitos_auditoria``.
+    Trimmed of what the server does not read (AI summaries, translations, the
+    PDF source lines), and nothing else: every field the parser uses is there
+    exactly as the site served it.
+    """
+    return cast("dict[str, Any]", json.loads(REAL_ENS_DATA_PATH.read_text(encoding="utf-8")))
 
-    Es la forma del asset real: una cabecera de nivel abre el desplegable y cada
-    ``requirement`` que viene detrás le pertenece, con su código impreso, su
-    marca de esencial y su "NOTA:".
+
+def measure_entry(
+    code: str, title: str, dimension: str, cells: tuple[str, str, str]
+) -> dict[str, Any]:
+    """One measure of ``ENS_DATA_PARTS``, the shape the real site serves.
+
+    El texto es inventado, sólo la forma importa: una sección ``base`` con la
+    redacción del RD, una sección ``refuerzo`` por cada refuerzo que nombran las
+    celdas —el parser exige redacción para todos los que la fila pide— y una
+    comprobación CCN-STIC 808 esencial con una subpregunta.
+    """
+    named = sorted({part for cell in cells for part in re.findall(r"R\d+", cell)})
+    sections: list[dict[str, Any]] = [
+        {
+            "type": "base",
+            "title": "Requisitos",
+            "paragraphs": [],
+            "items": [{"id": f"{code}.1", "text": f"Se cumplirá {title.lower()}."}],
+        }
+    ]
+    sections.extend(
+        {
+            "type": "refuerzo",
+            "id": name,
+            "title": f"Refuerzo {name}",
+            "paragraphs": [],
+            "items": [{"id": f"{code}.{name.lower()}.1", "text": f"Redacción de {name}."}],
+        }
+        for name in named
+    )
+    return {
+        "code": code,
+        "title": title,
+        "group": code.split(".")[0],
+        "dimensionMode": dimension,
+        "applicability": dict(zip(("bajo", "medio", "alto"), cells, strict=True)),
+        "rd": {"introBlocks": [], "requirementSections": sections},
+        "ccn808": {
+            "checks": [
+                {
+                    "id": code,
+                    "question": "¿Se cumple lo básico?",
+                    "essential": True,
+                    "subchecks": [{"text": "¿Se ha documentado?", "essential": False}],
+                }
+            ]
+        },
+    }
+
+
+# The real org.1, mp.s.4 and op.acc.5 rows: a plain measure, one whose Alto cell
+# carries a refuerzo, and the one where the table asks for a *choice*
+# ("+ [R1 o R2 o R3 o R4]") and mixes it with a required refuerzo.
+MEASURE = measure_entry("org.1", "Política de seguridad", "Categoría", ("aplica",) * 3)
+REINFORCED_MEASURE = measure_entry(
+    "mp.s.4", "Protección frente a denegación de servicio", "D", ("n.a.", "aplica", "+ R1")
+)
+CHOICE_MEASURE = measure_entry(
+    "op.acc.5",
+    "Mecanismo de autenticación (usuarios externos)",
+    "C I T A",
+    ("+ [R1 o R2 o R3 o R4]", "+ [R2 o R3 o R4] + R5", "+ [R2 o R3 o R4] + R5"),
+)
+
+
+def ens_data(*measures: dict[str, Any], groups: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+    """An ``ENS_DATA_PARTS`` holding ``measures``, filed by their group."""
+    data: dict[str, Any] = {"groups": list(groups)}
+    for part in ("org", "op", "mp"):
+        data[f"measures_{part}"] = [m for m in measures if m["group"] == part]
+    return data
+
+
+def data_page_for(data: object) -> str:
+    """A content page whose script publishes ``data`` the way the site does."""
+    return f"<script>window.{DATA_GLOBAL} = {json.dumps(data)};</script><p>ENS</p>"
+
+
+def late_data_page(data: object, delay_ms: int) -> str:
+    """A content page that publishes ``data`` only ``delay_ms`` after loading.
+
+    The real scripts publish the global after the frame's load event, which is
+    the window a read that does not wait would land in.
     """
     return (
-        f'<div class="section-title"><span>Título ({code})</span></div>'
-        '<div class="tittle-measure">Categoría Básica</div>'
-        '<div class="requirement"><div class="requirement-question audit essential">'
-        '<div class="q"><span class="code">1.1</span>¿Se cumple lo básico?</div>'
-        '<div class="a">NOTA: una aclaración.</div></div></div>'
+        f"<script>setTimeout(() => {{ window.{DATA_GLOBAL} = {json.dumps(data)}; }}, "
+        f"{delay_ms});</script><p>ENS</p>"
     )
 
 
-# A minimal requisitos.js literal (parseable by parse_requisitos) for
-# local_site() fixtures that need a real description merged in without pulling
-# in the full captured fixture file.
-#
-# Cubre las cuatro medidas que aparecen en filas de fixture, igual y por lo
-# mismo que MINIMAL_ENS_NORM_JS: el repositorio exige que toda fila de la tabla
-# tenga su cuestionario en el asset, así que un sitio de fixture cuya tabla
-# nombra medidas que su propio asset no define es la incoherencia que se
-# persigue, no una simplificación admisible.
-MINIMAL_REQUISITOS_JS = (
-    "var requisitos808='"
-    + "".join(requisitos_section(code) for code in ("org.1", "mp.s.4", "op.acc.5", "mp.if.3"))
-    + "'"
-)
+def data_page(*measures: dict[str, Any], groups: tuple[dict[str, Any], ...] = ()) -> str:
+    """A content page publishing ``measures``."""
+    return data_page_for(ens_data(*measures, groups=groups))
 
-# A minimal norms/ens.js: the two block shapes the real asset uses — a measure
-# block, marked "[medida.k]", and a refuerzo block, marked "[medida.rN.k]" under
-# an "R<n>-Título" heading — for fixture sites that want real RD wording merged
-# in without serving the whole 162 KB capture.
-#
-# El texto es inventado, sólo la forma importa aquí. Ojo con leerlo como si
-# fuera el real: un refuerzo tiene **título propio** ("R1-Detección y
-# reacción."), no el de su medida, y este fixture repite el de mp.s.4 porque le
-# daba igual. El README copió justo eso y acabó documentando un texto que el RD
-# no dice; lo real se afirma en test_norm_texts.py.
-# Cubre las cuatro medidas que aparecen en filas de fixture, no sólo mp.s.4: el
-# repositorio exige que toda fila de la tabla tenga su redacción en el asset —es
-# lo que caza un asset truncado— así que un sitio de fixture cuya tabla nombra
-# medidas que su propio asset no define es justo la incoherencia que se
-# persigue, no una simplificación admisible.
-#
-# Y por lo mismo cubre los **refuerzos** que esas filas exigen, no sólo las
-# medidas: el R1 de mp.s.4 y los R1..R5 de op.acc.5, que es lo que pide su celda
-# ("+ [R1 o R2 o R3 o R4]" en bajo, "+ [R2 o R3 o R4] + R5" en medio y alto). La
-# guarda de los refuerzos caza un corte del asset caído *entre* el bloque de una
-# medida y los de sus refuerzos, así que un fixture con la medida redactada y sus
-# refuerzos mudos es esa misma incoherencia un nivel más abajo.
-_OP_ACC_5_REINFORCEMENTS = "".join(
-    f'"R{n}-Refuerzo {n} de la autenticación.\\r\\n'
-    f'\u2013 [op.acc.5.r{n}.1] Redacción inventada del refuerzo R{n}.\\r\\n",'
-    for n in range(1, 6)
-)
-
-# El R2 de mp.s.4 no lo pide la fila de este mismo fichero ("+ R1"), sino la
-# celda "+ [R1 o R2] + R1" que arma un test del servidor para afirmar el orden de
-# un refuerzo nombrado dos veces en la misma celda. Que sobre redacción no
-# molesta: la guarda mira que la tengan los refuerzos que **la fila** exige, no
-# que el asset no defina ninguno más.
-_MP_S_4_REINFORCEMENTS = (
-    '"R1-Protección frente a denegación de servicio.\\r\\n'
-    '\u2013 [mp.s.4.r1.1] Se contratará un servicio de protección frente a DoS.\\r\\n",'
-    '"R2-Balanceo de carga.\\r\\n'
-    '\u2013 [mp.s.4.r2.1] Se repartirá la carga entre varios nodos.\\r\\n",'
-)
-
-MINIMAL_ENS_NORM_JS = (
-    'var ENScompleto=["Se establecerán medidas preventivas frente a DoS. Para ello:\\r\\n'
-    '\u2013 [mp.s.4.1] Se planificará la capacidad del sistema.\\r\\n",'
-    + _MP_S_4_REINFORCEMENTS
-    + '"[org.1.1] Se aprobará una política de seguridad.\\r\\n",'
-    '"[op.acc.5.1] Se identificará a los usuarios externos.\\r\\n",'
-    + _OP_ACC_5_REINFORCEMENTS
-    + '"[mp.if.3.1] Se protegerán las instalaciones.\\r\\n"]'
-)
 
 # Fixture-site paths derived from the production constants rather than
 # retyped: LiveSession resolves the content frame by matching
-# CONTENT_IFRAME_URL_FRAGMENT against the frame url, and the repository fetches
-# the descriptions from REQUISITOS_JS_PATH and the refuerzo wording from
-# ENS_NORM_JS_PATH. Hardcoding any of them here would let a change in
-# selectors.py leave every fixture silently serving the old path.
+# CONTENT_IFRAME_URL_FRAGMENT against the frame url, so hardcoding it here
+# would let a change in selectors.py leave every fixture serving the old path.
 OUTER_PAGE_FILENAME = "outer.html"
 CONTENT_PAGE_FILENAME = f"{CONTENT_IFRAME_URL_FRAGMENT}.html"
-REQUISITOS_JS_FILENAME = REQUISITOS_JS_PATH.lstrip("/")
-ENS_NORM_JS_FILENAME = ENS_NORM_JS_PATH.lstrip("/")
 
 # The outer page every local fixture site serves: a bare iframe pointing at
 # the content page, mirroring the real ens-navegable page's shape.
 OUTER_IFRAME_HTML = f'<iframe src="{CONTENT_PAGE_FILENAME}"></iframe>'
 
-# A content page with no #tablaResumen at all — for tests of what happens
-# when the summary table never appears (a refresh gone wrong, a broken page).
-NO_TABLE_HTML = "<p>no summary table here</p>"
+# A content page that never publishes the data — for tests of what happens
+# when it never appears (a refresh gone wrong, a broken page, a rebuild).
+NO_DATA_HTML = "<p>no ENS data here</p>"
 
-# The one real measure row (org.1) every #tablaResumen fixture in these tests
-# needs when it wants at least one real, fully-parseable measure.
-MEASURE_ROW_HTML = (
-    '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">org.1</td>'
-    "<td>Política de seguridad</td><td>Categoría</td>"
-    "<td>aplica</td><td>aplica</td><td>aplica</td></tr>"
-)
+# The site fills the global by parts. Groups already there and no measure part
+# yet is the window a read must not land in.
+PARTIAL_DATA_HTML = data_page_for({"groups": []})
 
-
-# A second real row (mp.s.4) whose Alto cell carries a reinforcement note, so
-# a full scrape over a real HTTP server — not just the pure parser — is what
-# proves reinforcements survive the DOM round trip.
-REINFORCED_MEASURE_ROW_HTML = (
-    '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">mp.s.4</td>'
-    "<td>Protección frente a denegación de servicio</td><td>D</td>"
-    "<td>n.a.</td><td>aplica</td><td>+ R1</td></tr>"
-)
-
-# The real op.acc.5 row, the one measure shape where the table asks for a
-# *choice* ("+ [R1 o R2 o R3 o R4]") instead of a conjunction, and mixes a
-# choice with a required reinforcement in the same cell ("+ [R2 o R3 o R4] + R5").
-CHOICE_MEASURE_ROW_HTML = (
-    '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">op.acc.5</td>'
-    "<td>Mecanismo de autenticación (usuarios externos)</td><td>C I T A</td>"
-    "<td>+ [R1 o R2 o R3 o R4]</td><td>+ [R2 o R3 o R4] + R5</td>"
-    "<td>+ [R2 o R3 o R4] + R5</td></tr>"
-)
-
-
-def table_html(*rows: str) -> str:
-    """Wrap ``rows`` (raw ``<tr>...</tr>`` HTML) in a #tablaResumen table."""
-    return f'<table id="tablaResumen"><tbody>{"".join(rows)}</tbody></table>'
-
-
-# El #tablaResumen del sitio real justo antes de que su script inyecte las filas:
-# la cabecera ya está, así que la tabla **es visible** —que es lo único que
-# espera `LiveSession`— y el `tbody` está todavía vacío. Con un `tbody` vacío y
-# sin cabecera la tabla no tiene tamaño y no cuenta como visible, así que la
-# cabecera es justo lo que hace representable esa carrera.
-HEADER_ONLY_TABLE_HTML = (
-    '<table id="tablaResumen"><thead><tr>'
-    "<th>Medida</th><th>Título</th><th>Dimensiones</th>"
-    "<th>Bajo</th><th>Medio</th><th>Alto</th>"
-    "</tr></thead><tbody></tbody></table>"
-)
-
-
-# The one-real-measure #tablaResumen every fixture site serves when the test
-# needs a scrape to actually yield a parseable measure.
-MEASURE_TABLE_HTML = table_html(MEASURE_ROW_HTML)
+# The one-real-measure page every fixture site serves when the test needs a
+# read to actually yield a parseable measure.
+MEASURE_PAGE_HTML = data_page(MEASURE)
 
 # A local fixture site answers instantly, but the first Chromium launch on a
 # cold CI runner (Windows especially) can take well over ten seconds, and this
@@ -270,21 +238,9 @@ MEASURE_TABLE_HTML = table_html(MEASURE_ROW_HTML)
 LOCAL_TIMEOUT_MS = 60000
 
 
-def site_files(
-    content_html: str, requisitos_js: str | None = None, ens_norm_js: str | None = None
-) -> dict[str, str]:
-    """The file set a local fixture site serves, keyed by the real paths.
-
-    The two JS assets are only served when given: both are fetched lazily, once
-    a measure row is actually parsed, so the tests that never reach one (a
-    missing table, a malformed header row) deliberately omit them.
-    """
-    files = {OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML, CONTENT_PAGE_FILENAME: content_html}
-    if requisitos_js is not None:
-        files[REQUISITOS_JS_FILENAME] = requisitos_js
-    if ens_norm_js is not None:
-        files[ENS_NORM_JS_FILENAME] = ens_norm_js
-    return files
+def site_files(content_html: str) -> dict[str, str]:
+    """The file set a local fixture site serves, keyed by the real paths."""
+    return {OUTER_PAGE_FILENAME: OUTER_IFRAME_HTML, CONTENT_PAGE_FILENAME: content_html}
 
 
 @asynccontextmanager

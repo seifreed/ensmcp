@@ -51,10 +51,10 @@ def register_audit_tools(
         dimensión, u omitida si el sistema no la valora.
 
         Devuelve sólo las medidas que le aplican y, por cada una, los requisitos
-        de verificación exigibles **acumulados**: los de "Categoría Básica" se
-        exigen a todas las categorías, los de "Media" a MEDIA y ALTA, y los de
-        "Alta" sólo a ALTA (CCN-STIC 808 §5). Un sistema medio responde los de
-        básica y los de media.
+        de verificación exigibles **acumulados** (CCN-STIC 808 §5): cada
+        pregunta se exige desde el nivel en que el RD pide lo que comprueba —la
+        medida o su refuerzo— y en todos los superiores. Un sistema medio
+        responde los de básica y los de media.
 
         `nivel_madurez_requerido` es el mínimo CMM que el auditor exige a cada
         medida según la categoría (CCN-STIC 808 §6), con su `code` y su
@@ -110,17 +110,16 @@ def register_audit_tools(
             legítimamente vacío en un tramo, y las dos cosas no pueden
             contestarse igual.
         level: "basica", "media" o "alta" — las categorías oficiales del sistema.
-            tools. Filtra por **la sección** en que la guía imprime el
-            requisito ("Categoría Básica", "Media" y "Alta" respectivamente),
-            que NO es el temario de un sistema de esa categoría: los requisitos
-            son acumulativos y los de "Categoría Básica" se exigen a todas.
-            Para el temario real de un sistema usa `alcance_auditoria`.
+            Filtra por **el nivel desde el que** se exige cada requisito, que
+            NO es el temario de un sistema de esa categoría: los requisitos son
+            acumulativos y los de básica se exigen a todas. Para el temario
+            real de un sistema usa `alcance_auditoria`.
 
         Cada elemento trae `essential`: si uno esencial no se cumple, el auditor
         considera la medida entera como no implantada. Ojo con `code` dentro de
-        una medida — es la etiqueta que imprime el sitio y se repite (hay cinco
-        "1.1" distintos en op.acc.5); lo que identifica un requisito es
-        `position`.
+        una medida — es la comprobación de la guía a la que pertenece la
+        pregunta (la medida o un refuerzo, "op.acc.5.r1") y se repite en sus
+        subpreguntas; lo que identifica un requisito es `position`.
         """
         _, measures = await repository.fetch_corpus()
         measure_code = _known_code(

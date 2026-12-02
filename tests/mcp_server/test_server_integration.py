@@ -25,46 +25,35 @@ from ensmcp.scraping.live_session import LiveSession
 from ensmcp.scraping.navegable_repository import NavegableRepository
 from ensmcp.snapshot.repository import RefreshingRepository, SnapshotRepository
 from tests.support import (
-    CHOICE_MEASURE_ROW_HTML,
-    MINIMAL_ENS_NORM_JS,
-    MINIMAL_REQUISITOS_JS,
+    CHOICE_MEASURE,
     OUTER_PAGE_FILENAME,
-    REINFORCED_MEASURE_ROW_HTML,
+    REINFORCED_MEASURE,
     check,
+    data_page,
     local_repository,
     local_session,
     local_site,
+    measure_entry,
     require,
     site_files,
-    table_html,
 )
 
-# A two-category, two-measure table: enough shape for every filter the tools
-# expose (a whole-category measure that applies at all three levels, and a
-# single-dimension one that does not apply at "basico"), mirroring real rows.
-_ORG_HEADER = '<tr class="fondo_oscuro"><td class="fondo_oscuro">org</td><td>Marco</td></tr>'
-_ORG_1 = (
-    '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">org.1</td>'
-    "<td>Política de seguridad</td><td>Categoría</td>"
-    "<td>aplica</td><td>aplica</td><td>aplica</td></tr>"
-)
-_MP_IF_HEADER = '<tr class="sombra"><td class="sombra">mp.if</td><td>Instalaciones</td></tr>'
-_MP_IF_3 = (
-    '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">mp.if.3</td>'
-    "<td>Protección de las instalaciones</td><td>D</td>"
-    "<td>n.a.</td><td>aplica</td><td>aplica</td></tr>"
-)
-# mp.s.4 rides along with no category header of its own on purpose: rows are
-# recognised by their class, not by what precedes them, so this adds the one
-# shape the table lacked — a measure carrying a reinforcement — without
-# disturbing the two categories the list_categories test pins exactly.
-FIXTURE_TABLE = table_html(
-    _ORG_HEADER,
-    _ORG_1,
-    _MP_IF_HEADER,
-    _MP_IF_3,
-    REINFORCED_MEASURE_ROW_HTML,
-    CHOICE_MEASURE_ROW_HTML,
+# Two categories and four measures: enough shape for every filter the tools
+# expose (a whole-category measure that applies at all three levels, a
+# single-dimension one that does not apply at "basico", one carrying a
+# refuerzo and one asking for a choice of refuerzos), mirroring real ones.
+# mp.s.4 and op.acc.5 have no category of their own on purpose: measures are
+# filed by their code, not by a category entry, so they add their shapes
+# without disturbing the two categories the list_categories test pins exactly.
+FIXTURE_DATA = data_page(
+    measure_entry("org.1", "Política de seguridad", "Categoría", ("aplica",) * 3),
+    measure_entry("mp.if.3", "Protección de las instalaciones", "D", ("n.a.", "aplica", "aplica")),
+    REINFORCED_MEASURE,
+    CHOICE_MEASURE,
+    groups=(
+        {"id": "org", "title": "Marco", "parent": None},
+        {"id": "mp.if", "title": "Instalaciones", "parent": "mp"},
+    ),
 )
 
 
@@ -88,7 +77,7 @@ async def local_server() -> AsyncIterator[MCPServer]:
     that assert on the real corpus keep the ``network`` marker and the
     ``server`` fixture above.
     """
-    files = site_files(FIXTURE_TABLE, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)
+    files = site_files(FIXTURE_DATA)
     async with local_repository(files) as repo:
         yield build_server(repo, refresh=repo.refresh)
 
@@ -136,9 +125,9 @@ async def test_list_categories_tool_returns_real_categories(server: MCPServer) -
 async def test_list_categories_tool_flattens_categories_to_dicts(
     local_server: MCPServer,
 ) -> None:
-    # The fixture table carries one group header (org) and one subcategory
-    # header (mp.if), so this covers both recognised category row shapes and
-    # the code -> group derivation, without needing the real corpus.
+    # The fixture data carries one group (org) and one subcategory (mp.if), so
+    # this covers both category shapes and the code -> group derivation,
+    # without needing the real corpus.
     categories = await _call_list(local_server, "list_categories", {})
 
     by_code = {category["code"]: category for category in categories}
@@ -181,14 +170,17 @@ async def test_tool_payloads_keep_their_wire_contract(local_server: MCPServer) -
     # through, rather than being present but always empty.
     org_1 = require(next((m for m in measures if m["code"] == "org.1"), None))
     check(org_1["title"] == "Política de seguridad", f"title was {org_1['title']!r}")
-    check(org_1["description"] == "texto", f"description was {org_1['description']!r}")
+    check(
+        org_1["description"] == "¿Se cumple lo básico? ¿Se ha documentado?",
+        f"description was {org_1['description']!r}",
+    )
 
 
 async def test_measure_payload_carries_reinforcements_and_verbatim_level_cells(
     local_server: MCPServer,
 ) -> None:
     # The end-to-end proof of what a Declaración de Aplicabilidad needs: the
-    # "+ R1" note in mp.s.4's Alto cell survives the DOM, the parser and the
+    # "+ R1" note in mp.s.4's Alto cell survives the page, the parser and the
     # wire, instead of being collapsed into a bare "applies at alto".
     measures = await _call_list(local_server, "list_measures", {})
 
@@ -200,10 +192,9 @@ async def test_measure_payload_carries_reinforcements_and_verbatim_level_cells(
                 "code": "R1",
                 "level": "alto",
                 "alternative": False,
-                # Merged in from the norm asset, not the table: the table only
+                # Read from the RD sections, not the table: the table only
                 # names "+ R1", it never says what R1 requires.
-                "text": "R1-Protección frente a denegación de servicio.\n"
-                "\u2013 [mp.s.4.r1.1] Se contratará un servicio de protección frente a DoS.",
+                "text": "R1-Refuerzo R1.\n\u2013 [mp.s.4.r1.1] Redacción de R1.",
             }
         ],
         f"reinforcements were {mp_s_4['reinforcements']}",
@@ -220,26 +211,23 @@ async def test_measure_payload_carries_what_the_rd_demands_of_the_measure(
     local_server: MCPServer,
 ) -> None:
     # El mismo camino que el `text` de un refuerzo, pero para la medida entera:
-    # el bloque `[mp.s.4.k]` del asset de la norma llega al payload sin
-    # confundirse con el bloque del refuerzo, que sale del mismo fichero.
+    # la sección `base` del RD llega al payload sin confundirse con la del
+    # refuerzo, que viaja en la misma medida.
     measures = await _call_list(local_server, "list_measures", {})
 
     mp_s_4 = require(next((m for m in measures if m["code"] == "mp.s.4"), None))
     check(
-        mp_s_4["norm_text"] == "Se establecerán medidas preventivas frente a DoS. Para ello:\n"
-        "\u2013 [mp.s.4.1] Se planificará la capacidad del sistema.",
+        mp_s_4["norm_text"]
+        == "\u2013 [mp.s.4.1] Se cumplirá protección frente a denegación de servicio.",
         f"norm_text era {mp_s_4['norm_text']!r}",
     )
     check("R1-" not in mp_s_4["norm_text"], "se coló el bloque del refuerzo")
     # Y sigue siendo distinto del cuestionario de la 808, que va en description.
     check(mp_s_4["description"] != mp_s_4["norm_text"])
 
-    # Y llega para **todas** las filas, no sólo para la que lleva refuerzo: el
-    # repositorio se niega a publicar una medida cuya redacción no esté en el
-    # asset, que es lo que caza un asset truncado a medio descargar.
     org_1 = require(next((m for m in measures if m["code"] == "org.1"), None))
     check(
-        org_1["norm_text"] == "[org.1.1] Se aprobará una política de seguridad.",
+        org_1["norm_text"] == "\u2013 [org.1.1] Se cumplirá política de seguridad.",
         f"norm_text era {org_1['norm_text']!r}",
     )
 
@@ -901,12 +889,13 @@ async def test_declaracion_tool_orders_a_reinforcement_named_twice_in_one_cell()
     # así que ordenar sólo por el código no los separa y el payload podía
     # alternarlos entre ejecuciones. ``_measure_to_dict`` y ``snapshot.codec``
     # ya cerraban la clave con ``alternative``; ésta era la que no.
-    row = (
-        '<tr class="cuerpo_tabla_izq"><td class="cuerpo_tabla_izq">mp.s.4</td>'
-        "<td>Protección frente a denegación de servicio</td><td>D</td>"
-        "<td>n.a.</td><td>n.a.</td><td>+ [R1 o R2] + R1</td></tr>"
+    measure = measure_entry(
+        "mp.s.4",
+        "Protección frente a denegación de servicio",
+        "D",
+        ("n.a.", "n.a.", "+ [R1 o R2] + R1"),
     )
-    files = site_files(table_html(row), MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)
+    files = site_files(data_page(measure))
     async with local_repository(files) as repo:
         result = await _call_result(
             build_server(repo), "declaracion_aplicabilidad", {"disponibilidad": "alto"}
@@ -979,8 +968,8 @@ async def test_scope_tool_returns_the_audit_syllabus_of_a_system(
     measures = payload["measures"]
     check(len(measures) == 66, f"esperaba 66 medidas, hay {len(measures)}")
     questions = [q for m in measures for q in m["audit_requirements"]]
-    check(len(questions) == 382, f"esperaba 382 preguntas, hay {len(questions)}")
-    check(sum(1 for q in questions if q["essential"]) == 136)
+    check(len(questions) == 572, f"esperaba 572 preguntas, hay {len(questions)}")
+    check(sum(1 for q in questions if q["essential"]) == 197)
 
 
 async def test_scope_tool_accumulates_the_lower_tiers(snapshot_server: MCPServer) -> None:
@@ -993,7 +982,7 @@ async def test_scope_tool_accumulates_the_lower_tiers(snapshot_server: MCPServer
     check(op_pl_1["required_level"] == "medio")
     levels = {q["level"] for q in op_pl_1["audit_requirements"]}
     check(levels == {"basica", "media"}, f"niveles del temario: {levels}")
-    check(len(op_pl_1["audit_requirements"]) == 12)
+    check(len(op_pl_1["audit_requirements"]) == 14)
 
 
 async def test_scope_tool_rejects_a_system_with_nothing_valued(
@@ -1006,7 +995,7 @@ async def test_scope_tool_rejects_a_system_with_nothing_valued(
 async def test_the_declaration_tool_did_not_grow_the_questionnaire(
     snapshot_server: MCPServer,
 ) -> None:
-    # La DdA responde "qué implantar" y debe seguir siendo ligera: las 382
+    # La DdA responde "qué implantar" y debe seguir siendo ligera: las 572
     # preguntas viven en alcance_auditoria, no arrastradas en cada línea.
     result = await _call_result(
         snapshot_server, "declaracion_aplicabilidad", {"confidencialidad": "alto"}
@@ -1019,8 +1008,8 @@ async def test_the_declaration_tool_did_not_grow_the_questionnaire(
 async def test_audit_tool_returns_the_whole_questionnaire(snapshot_server: MCPServer) -> None:
     requirements = await _call_list(snapshot_server, "requisitos_auditoria", {})
 
-    check(len(requirements) == 430, f"esperaba 430 preguntas, hay {len(requirements)}")
-    check(sum(1 for r in requirements if r["essential"]) == 136)
+    check(len(requirements) == 638, f"esperaba 638 preguntas, hay {len(requirements)}")
+    check(sum(1 for r in requirements if r["essential"]) == 204)
     check(
         set(requirements[0])
         == {"measure_code", "position", "code", "level", "essential", "question", "note"},
@@ -1034,20 +1023,21 @@ async def test_audit_tool_narrows_to_one_measure(snapshot_server: MCPServer) -> 
     check(len(requirements) > 0)
     check(all(r["measure_code"] == "org.1" for r in requirements), "el filtro por medida falló")
     first = requirements[0]
-    check(first["code"] == "1.1" and first["position"] == 0)
+    check(first["code"] == "org.1" and first["position"] == 0)
     check(first["essential"] is True)
-    with_note = require(next((r for r in requirements if r["note"]), None))
-    check(with_note["note"].startswith("NOTA: En algunos organismos"))
+    # La edición de la 808 que sirve el sitio ya no trae notas aclaratorias; la
+    # clave sigue en el payload, que es contrato, y llega vacía.
+    check(all(r["note"] == "" for r in requirements))
 
 
 async def test_audit_tool_keeps_the_repeated_printed_codes(snapshot_server: MCPServer) -> None:
     # The wire must not deduplicate what the questionnaire repeats: op.acc.5
-    # asks five different questions all printed as "1.1".
+    # asks eleven different questions all labelled with its own check code.
     requirements = await _call_list(snapshot_server, "requisitos_auditoria", {"code": "op.acc.5"})
 
-    check(len(requirements) == 14, f"esperaba 14, hay {len(requirements)}")
-    check(sum(1 for r in requirements if r["code"] == "1.1") == 5)
-    check(len({r["position"] for r in requirements}) == 14)
+    check(len(requirements) == 26, f"esperaba 26, hay {len(requirements)}")
+    check(sum(1 for r in requirements if r["code"] == "op.acc.5") == 11)
+    check(len({r["position"] for r in requirements}) == 26)
 
 
 async def test_audit_tool_filters_by_level(snapshot_server: MCPServer) -> None:
@@ -1106,9 +1096,9 @@ async def test_audit_tool_refuses_a_code_that_is_not_a_measure(
 
     Este test afirmaba lo contrario —que un código inexistente devuelve ``[]``—
     y eso hace indistinguibles dos cosas que no lo son: la 808 no escribe ni una
-    pregunta para ``mp.com.2`` por debajo de nivel alto, así que
-    ``requisitos_auditoria(code="mp.com.2", level="basico")`` está legítimamente
-    vacío. Los mismos bytes en el cable para una errata y para un hecho.
+    pregunta para ``org.1`` en el tramo alto —todo lo que pregunta se exige ya
+    en básica—, así que ``requisitos_auditoria(code="org.1", level="alto")``
+    está legítimamente vacío. Los mismos bytes en el cable para una errata y para un hecho.
 
     Y se lee como el hecho. ``op.acc`` llega hasta 6, así que a quien preguntaba
     por "op.acc.9" se le contestaba, en efecto, que el ENS no define requisitos
@@ -1121,9 +1111,9 @@ async def test_audit_tool_refuses_a_code_that_is_not_a_measure(
     # Y la lista vacía sigue significando lo que significa: esta medida no tiene
     # nada que preguntar en ese tramo.
     empty = await _call_list(
-        snapshot_server, "requisitos_auditoria", {"code": "mp.com.2", "level": "basico"}
+        snapshot_server, "requisitos_auditoria", {"code": "org.1", "level": "alto"}
     )
-    check(empty == [], f"mp.com.2 en básico -> {empty}")
+    check(empty == [], f"org.1 en alto -> {empty}")
 
 
 async def test_article_tool_returns_the_checks_over_the_rd_articles(

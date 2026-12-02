@@ -22,13 +22,11 @@ from ensmcp.scraping.live_session import LiveSession
 from ensmcp.snapshot.codec import SCHEMA_VERSION, dump
 from ensmcp.snapshot.repository import SnapshotRepository, default_snapshot_text
 from tests.support import (
-    MEASURE_ROW_HTML,
-    MINIMAL_ENS_NORM_JS,
-    MINIMAL_REQUISITOS_JS,
+    MEASURE,
+    data_page,
     local_session,
     local_site,
     site_files,
-    table_html,
 )
 from tests.support import check as assert_that
 
@@ -36,7 +34,7 @@ from tests.support import check as assert_that
 @asynccontextmanager
 async def local_repository_session(content_html: str) -> AsyncIterator[LiveSession]:
     """Una LiveSession sobre un sitio de fixture, para llamar a ``build``."""
-    with local_site(site_files(content_html, MINIMAL_REQUISITOS_JS, MINIMAL_ENS_NORM_JS)) as base:
+    with local_site(site_files(content_html)) as base:
         async with local_session(base) as session:
             yield session
 
@@ -67,8 +65,8 @@ def test_the_real_corpus_passes_its_own_guard() -> None:
 def test_an_empty_scrape_never_overwrites_the_snapshot() -> None:
     # El fallo que esto existe para parar: `dump([], [])` es un fichero válido
     # de 110 bytes que carga sin una queja y deja el servidor sirviendo cero
-    # medidas. Y es alcanzable — LiveSession espera a que #tablaResumen sea
-    # *visible*, no a que tenga filas, y las filas las inyecta el JS después.
+    # medidas. Y es alcanzable: el sitio publica sus datos por partes, después
+    # de cargar la página.
     with pytest.raises(ValueError, match="no se scrapeó ninguna medida"):
         check(_CATEGORIES, [], _PREVIOUS)
 
@@ -81,7 +79,7 @@ def test_an_empty_scrape_never_overwrites_the_snapshot() -> None:
 
 
 def test_a_partial_scrape_never_shrinks_the_snapshot() -> None:
-    # Una tabla a medio inyectar da filas, pero menos. El recuento exacto no
+    # Unos datos a medio publicar dan medidas, pero menos. El recuento exacto no
     # sirve de guarda —que el ENS cambie es lo que este script recoge— así que
     # lo que se exige es que no encoja.
     with pytest.raises(ValueError, match="medidas: 73 en el fichero actual, 5 ahora") as excinfo:
@@ -129,12 +127,11 @@ def test_an_unreadable_snapshot_has_nothing_to_shrink_from() -> None:
         check(_CATEGORIES, [], "no es json")
 
 
-# Una tabla mínima pero completa: una fila de categoría y una de medida, que es
-# lo que `check` exige (ninguna de las dos listas puede salir vacía).
-_CATEGORY_ROW_HTML = (
-    '<tr class="fondo_oscuro"><td class="fondo_oscuro">org</td><td>Organización</td></tr>'
+# Unos datos mínimos pero completos: una categoría y una medida, que es lo que
+# `check` exige (ninguna de las dos listas puede salir vacía).
+_TINY_DATA_HTML = data_page(
+    MEASURE, groups=({"id": "org", "title": "Organización", "parent": None},)
 )
-_TINY_TABLE_HTML = table_html(_CATEGORY_ROW_HTML, MEASURE_ROW_HTML)
 
 
 async def test_build_writes_the_snapshot_it_scraped() -> None:
@@ -143,7 +140,7 @@ async def test_build_writes_the_snapshot_it_scraped() -> None:
     # guardas de abajo tenían test.
     with TemporaryDirectory() as directory:
         output = Path(directory) / "anexo_ii.json"
-        async with local_repository_session(_TINY_TABLE_HTML) as session:
+        async with local_repository_session(_TINY_DATA_HTML) as session:
             categories, measures = await build(output, session)
 
         assert_that((categories, measures) == (1, 1), f"salieron {categories} y {measures}")
@@ -164,7 +161,7 @@ async def test_build_refuses_to_shrink_the_file_it_would_overwrite() -> None:
         output = Path(directory) / "anexo_ii.json"
         output.write_text(_PREVIOUS, encoding="utf-8")
 
-        async with local_repository_session(_TINY_TABLE_HTML) as session:
+        async with local_repository_session(_TINY_DATA_HTML) as session:
             with pytest.raises(ValueError, match="el scrape parece incompleto"):
                 await build(output, session)
 

@@ -191,11 +191,14 @@ def test_search_reaches_obligations_that_only_exist_in_a_reinforcement() -> None
 
 def test_a_reinforcement_match_cannot_come_from_the_other_fields() -> None:
     # Proves the new field is what does the work: none of the matches has the
-    # needle in its code, title or description.
-    for measure in search_measures_by_text(_REAL, "OTP"):
+    # needle in its code, title or description. Only op.exp.6's R2 says the
+    # system "escaneará" — the questionnaire asks about it in other words.
+    matches = search_measures_by_text(_REAL, "escaneará")
+    check([measure.code for measure in matches] == ["op.exp.6"], f"{matches}")
+    for measure in matches:
         haystack = fold(f"{measure.code} {measure.title} {measure.description}")
-        check("otp" not in haystack, f"{measure.code} ya casaba sin mirar los refuerzos")
-        check(any("otp" in fold(r.text) for r in measure.reinforcements))
+        check("escaneara" not in haystack, f"{measure.code} ya casaba sin mirar los refuerzos")
+        check(any("escaneara" in fold(r.text) for r in measure.reinforcements))
 
 
 def test_search_reaches_what_only_the_rd_wording_of_a_measure_says() -> None:
@@ -225,29 +228,16 @@ def test_searching_reinforcement_text_still_ignores_accents() -> None:
     check("op.acc.5" in _codes("contrasenas"), "op.acc.5 pide contraseñas en su R1")
 
 
-def test_the_corpus_is_searchable_despite_the_sites_own_invisible_characters() -> None:
-    # Regresión sobre el corpus real. CCN-CERT escribe en org.1 una palabra como
-    # `art` + `á` + U+00AD SOFT HYPHEN + `culo` (verificado en el asset crudo:
-    # los bytes son art\xc3\xa1\xc2\xadculo). Se muestra como "artáculo", pero
-    # antes ni copiando eso literalmente se encontraba nada: el guion blando no
-    # se ve, no se teclea, y sobrevivía al fold.
-    #
-    # Lo que esto NO arregla, y no debe: la errata cambia además la vocal, así
-    # que "artículo" no casa **con la descripción**. El dato es el que sirve el
-    # sitio.
-    check("org.1" in _codes("artáculo 12"), f"artáculo 12 -> {_codes('artáculo 12')}")
-    check(_codes("artaculo 12") == _codes("artáculo 12"), "con y sin tilde deben coincidir")
-    org_1 = next(m for m in _REAL if m.code == "org.1")
-    check("articulo 12" not in fold(org_1.description), "fold no corrige la vocal, y no lo intenta")
-    # Y el texto servido sigue siendo el del sitio, sin limpiar.
-    check("artá\xadculo" in org_1.description, "la descripción ya no es literal")
+def test_an_invisible_soft_hyphen_does_not_hide_a_word() -> None:
+    # CCN-CERT llegó a escribir en org.1 `art` + `á` + U+00AD SOFT HYPHEN +
+    # `culo`: se ve "artáculo", pero el guion blando no se ve, no se teclea y
+    # sobrevivía al fold, así que ni copiándolo se encontraba nada.
+    check(fold("art\u00e1\u00adculo") == fold("artáculo"), "el guion blando sobrevive al fold")
 
 
-def test_the_rd_spells_correctly_what_the_questionnaire_mistyped() -> None:
-    # La errata es de la CCN-STIC 808, no del RD: la misma referencia que
-    # `description` escribe "artáculo 12" el `norm_text` la escribe bien. Buscar
-    # "artículo 12" encuentra org.1 desde que la redacción del RD viaja con la
-    # medida — y lo hace por el dato, no porque fold haya corregido nada.
+def test_an_article_reference_is_found_through_the_rd_wording() -> None:
+    # Buscar "artículo 12" encuentra org.1 por la redacción del RD, que viaja
+    # con la medida además del cuestionario de la 808.
     org_1 = next(m for m in _REAL if m.code == "org.1")
 
     check("artículo 12 de este real decreto" in org_1.norm_text, "el RD no dice eso en org.1")

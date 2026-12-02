@@ -146,7 +146,7 @@ Si la DdA contesta *«¿qué tengo que implantar?»*, `alcance_auditoria` contes
 | MEDIA | **L3** — Proceso definido |
 | ALTA | **L4** — Gestionado y medible |
 
-El matiz importa: los tramos que el ENS Navegable etiqueta «Categoría Básica / Media / Alta» son acumulativos según la CCN-STIC 808 §5 — «Categoría Básica» significa *exigible a todas las categorías*, no *solo para sistemas básicos*. Un sistema de categoría media responde las preguntas de básica **y** las de media. Para un sistema C=alto, I=medio, D=bajo, A=medio, T=medio, el temario real son **382 preguntas** (136 esenciales, cuyo incumplimiento bloquea la certificación), no las 73 de su tramo.
+El matiz importa: el cuestionario es acumulativo según la CCN-STIC 808 §5. Cada pregunta se exige desde el nivel en que la tabla del RD pide lo que comprueba —la medida (`mp.s.4`) o su refuerzo (`mp.s.4.r1`)— y desde ahí hacia arriba. Un sistema de categoría media responde las preguntas de básica **y** las de media. Para un sistema C=alto, I=medio, D=bajo, A=medio, T=medio, el temario real son **572 preguntas** (197 esenciales, cuyo incumplimiento bloquea la certificación), no las 113 de su propio tramo.
 
 `requisitos_articulos` y `evidencias_auditoria` cubren la otra mitad de la auditoría: las comprobaciones sobre el articulado del RD (si la DdA existe y está suscrita, si el sistema está categorizado formalmente, si se reporta a INES...) y las 365 evidencias documentales que la guía propone. Estos datos salen de la CCN-STIC 808; el ENS Navegable no los publica.
 
