@@ -141,22 +141,25 @@ async def test_repository_raises_when_no_iframe_matches_the_content_fragment() -
 
 
 async def test_repository_raises_when_the_data_never_appears_in_time() -> None:
-    async with local_repository(site_files(NO_DATA_HTML), timeout_ms=2000) as repository:
+    # The frame lookup and the data wait share one deadline, so the timeout
+    # leaves room for a cold Chromium to resolve the frame on a loaded Windows
+    # runner; 2s was not enough there.
+    async with local_repository(site_files(NO_DATA_HTML), timeout_ms=5000) as repository:
         with pytest.raises(MeasurePageStructureError) as excinfo:
             await asyncio.wait_for(repository.fetch_corpus(), timeout=HARNESS_GUARD_S)
 
-        check(excinfo.value.selector == DATA_GLOBAL)
+        check(excinfo.value.selector == DATA_GLOBAL, f"{excinfo.value}")
 
 
 async def test_a_half_loaded_data_global_is_not_read_as_an_empty_corpus() -> None:
     # The site fills the global by parts: groups first, measures later. Reading
     # in that window would hand the parser no measures at all, so the session
     # keeps waiting for every part — and here, where they never come, says so.
-    async with local_repository(site_files(PARTIAL_DATA_HTML), timeout_ms=2000) as repository:
+    async with local_repository(site_files(PARTIAL_DATA_HTML), timeout_ms=5000) as repository:
         with pytest.raises(MeasurePageStructureError) as excinfo:
             await asyncio.wait_for(repository.fetch_corpus(), timeout=HARNESS_GUARD_S)
 
-        check(excinfo.value.selector == DATA_GLOBAL)
+        check(excinfo.value.selector == DATA_GLOBAL, f"{excinfo.value}")
 
 
 async def test_data_published_after_load_is_waited_for() -> None:
