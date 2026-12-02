@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-02
+
 - Dependencias bloqueadas actualizadas por avisos de seguridad: `urllib3` 2.8.0, `pyjwt` 2.15.1, `filelock` 4.3.2, `certifi` 2026.11.20, `msgpack` 1.2.4, `opentelemetry-api` 1.45.3 y `black` 26.10.1.
 - CI en Windows: la instalación desde `pylock.toml` usa `python -m pip`, porque el lock fija también `pip` y Windows no deja que `pip.exe` se sustituya a sí mismo.
 - Adaptación al ENS Navegable reconstruido (diciembre de 2026): la página ya no sirve `#tablaResumen`, `requisitos.js` ni `norms/ens.js` (todos devuelven 404) y publica cada medida como datos estructurados en `window.ENS_DATA_PARTS` dentro de `/ens-navegable-app/index.html`. `--check-updates`, `--live` y `scripts/capture_dom.py` vuelven a funcionar leyendo ese global desde la propia página.
