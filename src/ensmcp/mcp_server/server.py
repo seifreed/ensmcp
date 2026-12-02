@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult
 
 from ensmcp.domain.crosswalk import DataPack
 from ensmcp.domain.dda import DDAStore
@@ -23,6 +26,27 @@ from ensmcp.mcp_server.runtime import register_runtime_tools
 SCHEMA_VERSION = "1.0.0"
 
 
+class ENSServer(MCPServer):
+    """An ``MCPServer`` that reports a rejected argument as the model's mistake.
+
+    The tools and the domain signal a bad argument with ``ValueError`` and a
+    message naming the argument and what would have worked. Since mcp 2.3 the
+    SDK treats any exception other than ``ToolError`` as a crash and withholds
+    its text, so the model would only read ``Error executing tool <name>``.
+    Translating here keeps the domain free of the SDK's exception types.
+    """
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as exc:
+            if isinstance(exc.__cause__, ValueError):
+                raise ToolError(f"Error executing tool {name}: {exc.__cause__}") from exc.__cause__
+            raise
+
+
 def build_server(
     repository: MeasureRepository,
     *,
@@ -35,7 +59,7 @@ def build_server(
     clock: Clock = lambda: datetime.now(UTC),
 ) -> MCPServer:
     """Build the MCP server with the configured domain and adapter capabilities."""
-    server: MCPServer = MCPServer(
+    server: MCPServer = ENSServer(
         name="ensmcp",
         instructions="Consulta las medidas de seguridad del ENS Navegable (CCN-CERT).",
     )

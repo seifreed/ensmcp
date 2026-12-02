@@ -14,7 +14,7 @@ requires-python = ">=3.12"
 # The lower bound is the oldest interpreter exercised by the CI matrix and the
 # universal lock. `tests/test_packaging.py` keeps the manifest and lock aligned.
 dependencies = [
-    "mcp>=2.0.0",
+    "mcp>=2.3.0",
     "odfpy>=1.4.1",
     "openpyxl>=3.1.5",
     "pydantic>=2.13.5",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compatibilidad con `mcp` 2.3: los argumentos rechazados vuelven a llegar al cliente con su mensaje en vez de un genérico `Error executing tool`. El mínimo pasa a `mcp>=2.3.0`.
+
 ## 0.1.2 - 2026-09-11
 
 - Publicación oficial de metadatos en MCP Registry mediante GitHub OIDC, con validación previa, publisher fijado e idempotencia.
