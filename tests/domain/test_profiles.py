@@ -15,9 +15,11 @@ from ensmcp.domain.profiles import (
     SubsystemProfile,
     SystemProfile,
     effective_dimensions,
+    explain_profile_measure,
     resolve_compliance_profile,
     resolve_profile_scope,
 )
+from ensmcp.snapshot.repository import SnapshotRepository
 from tests.support import check, require
 
 
@@ -143,3 +145,51 @@ def test_compliance_profile_rejects_duplicates_unknown_parents_and_cycles() -> N
             ),
             "contradictory",
         )
+
+
+def test_explain_profile_measure_clears_requirements_when_not_applicable() -> None:
+    measures = {
+        measure.code: measure for measure in SnapshotRepository.from_package_data().measures
+    }
+    profile = SystemProfile(
+        "portal",
+        "Portal",
+        "Producción",
+        dimensions=DimensionProfile(
+            confidencialidad=_assessment(DimensionLevel.ALTO, "datos reservados"),
+            disponibilidad=_assessment(DimensionLevel.BAJO, "tolerancia alta"),
+        ),
+        compliance_profiles=(ComplianceProfile("sector", excluded_measures=("op.acc.5",)),),
+        active_compliance_profile="sector",
+    )
+    controls = resolve_compliance_profile(profile.compliance_profiles, "sector")
+    scope = resolve_profile_scope(profile, controls)
+
+    # mp.s.4 is "n.a." at bajo: reason preserves the evaluated system level and
+    # cell, while required_level and required_reinforcements must stay empty.
+    not_in_table = explain_profile_measure(measures["mp.s.4"], scope)
+    check(not not_in_table.applicable)
+    check(not_in_table.required_level is None)
+    check(not_in_table.required_reinforcements == ())
+    check(not_in_table.reason.basis == "dimension")
+    check(not_in_table.reason.system_level is DimensionLevel.BAJO)
+    check(not_in_table.reason.table_cell == "n.a.")
+
+    # op.acc.5 carries reinforcements R2..R5 at alto, but when excluded by the
+    # active compliance profile it must neither report a required level nor
+    # demand reinforcements.
+    excluded = explain_profile_measure(measures["op.acc.5"], scope)
+    check(not excluded.applicable)
+    check(excluded.required_level is None)
+    check(excluded.required_reinforcements == ())
+    check(excluded.reason.basis == "profile_exclusion")
+    check(excluded.reason.system_level is DimensionLevel.ALTO)
+    check(excluded.reason.table_cell == "+ [R2 o R3 o R4] + R5")
+
+    # Without the exclusion, op.acc.5 remains applicable with its alto level
+    # and reinforcements intact.
+    plain_scope = resolve_profile_scope(profile, ResolvedComplianceProfile())
+    applicable = explain_profile_measure(measures["op.acc.5"], plain_scope)
+    check(applicable.applicable)
+    check(applicable.required_level is DimensionLevel.ALTO)
+    check({item.code for item in applicable.required_reinforcements} == {"R2", "R3", "R4", "R5"})

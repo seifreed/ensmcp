@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 from base64 import b64decode
@@ -702,6 +704,68 @@ async def test_dda_store_can_be_wired_without_an_exporter(tmp_path: Path) -> Non
     names = {tool.name for tool in await server.list_tools()}
     check("create_dda" in names)
     check("export_dda" not in names)
+
+
+async def test_explain_applicability_and_dda_omit_requirements_for_non_applicable_measures(
+    snapshot_server: MCPServer,
+) -> None:
+    profile = {
+        "profile_id": "portal",
+        "system": "Portal",
+        "scope": "Producción",
+        "dimensions": {
+            "confidencialidad": {"level": "alto", "justification": "datos reservados"},
+            "disponibilidad": {"level": "bajo", "justification": "baja criticidad"},
+        },
+        "compliance_profiles": [
+            {
+                "profile_id": "sector",
+                "excluded_measures": ["op.acc.5"],
+            }
+        ],
+        "active_compliance_profile": "sector",
+    }
+
+    excluded = await _call_result(
+        snapshot_server,
+        "explain_applicability",
+        {"code": "op.acc.5", "profile": profile},
+    )
+    excluded_payload = excluded.structured_content or {}
+    check(excluded_payload["applicable"] is False)
+    check(excluded_payload["reason"]["basis"] == "profile_exclusion")
+    check(excluded_payload["reason"]["system_level"] == "alto")
+    check(excluded_payload["required_reinforcements"] == [])
+
+    await _call_result(
+        snapshot_server,
+        "create_dda",
+        {"record_id": "portal-non-applicable", "profile": profile},
+    )
+    record = await _call_result(snapshot_server, "get_dda", {"record_id": "portal-non-applicable"})
+    by_code = {
+        measure["measure_code"]: measure
+        for measure in (record.structured_content or {})["measures"]
+    }
+    check(by_code["op.acc.5"]["applicable"] is False)
+    check(by_code["op.acc.5"]["required_level"] is None)
+    check(by_code["op.acc.5"]["required_reinforcements"] == [])
+    check(by_code["mp.s.4"]["applicable"] is False)
+    check(by_code["mp.s.4"]["required_level"] is None)
+    check(by_code["mp.s.4"]["required_reinforcements"] == [])
+    check(by_code["mp.s.4"]["decision_basis"]["table_cell"] == "n.a.")
+
+    csv_export = await _call_result(
+        snapshot_server,
+        "export_dda",
+        {"record_id": "portal-non-applicable", "output_format": "csv"},
+    )
+    csv_text = b64decode((csv_export.structured_content or {})["content"]).decode("utf-8")
+    rows = {row["measure_code"]: row for row in csv.DictReader(io.StringIO(csv_text))}
+    check(rows["op.acc.5"]["required_level"] == "")
+    check(rows["op.acc.5"]["required_reinforcements"] == "")
+    check(rows["mp.s.4"]["required_level"] == "")
+    check(rows["mp.s.4"]["required_reinforcements"] == "")
 
 
 async def test_server_exposes_typed_resources_and_tool_annotations(
