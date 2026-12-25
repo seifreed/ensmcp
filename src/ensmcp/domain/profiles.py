@@ -333,19 +333,20 @@ def explain_profile_measure(
             for item in scope.dimensions[dimension].evidence
         ),
     )
+    required = level if applicable else None
     reinforcements = tuple(
         reinforcement
         for reinforcement in sorted(
             measure.reinforcements,
             key=lambda item: (code_order(item.code), item.alternative, item.text),
         )
-        if level is not None and reinforcement.level is level
+        if required is not None and reinforcement.level is required
     )
     return MeasureApplicability(
         scope.scope_id,
         measure.code,
         applicable,
-        level,
+        required,
         reason,
         reinforcements,
     )

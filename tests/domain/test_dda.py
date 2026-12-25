@@ -12,9 +12,18 @@ from ensmcp.domain.dda import (
     DDARecord,
     DDAReinforcement,
     ImplementationStatus,
+    create_dda_record,
     update_dda_measure,
 )
 from ensmcp.domain.models import DimensionLevel, SystemCategory
+from ensmcp.domain.profiles import (
+    ComplianceProfile,
+    DimensionAssessment,
+    DimensionProfile,
+    SystemProfile,
+    resolve_compliance_profile,
+)
+from ensmcp.snapshot.repository import SnapshotRepository
 from tests.support import check
 
 
@@ -106,3 +115,57 @@ def test_serialization_uses_null_for_dates_not_recorded() -> None:
     measure = payload["measures"][1]
     check(measure["target_date"] is None)
     check(measure["review_date"] is None)
+
+
+def test_create_dda_record_leaves_non_applicable_measures_without_requirements() -> None:
+    measures = SnapshotRepository.from_package_data().measures
+    profile = SystemProfile(
+        profile_id="portal",
+        system="Portal",
+        scope="Producción",
+        dimensions=DimensionProfile(
+            confidencialidad=DimensionAssessment(DimensionLevel.ALTO, "datos reservados"),
+            integridad=DimensionAssessment(DimensionLevel.BAJO, "bajo"),
+            disponibilidad=DimensionAssessment(DimensionLevel.BAJO, "bajo"),
+            autenticidad=DimensionAssessment(DimensionLevel.BAJO, "bajo"),
+            trazabilidad=DimensionAssessment(DimensionLevel.BAJO, "bajo"),
+        ),
+        compliance_profiles=(ComplianceProfile("sector", excluded_measures=("op.acc.5",)),),
+        active_compliance_profile="sector",
+    )
+    controls = resolve_compliance_profile(profile.compliance_profiles, "sector")
+    record = create_dda_record(
+        "portal-2026",
+        profile,
+        measures,
+        controls=controls,
+        subsystem_id=None,
+        now=datetime(2026, 9, 8, tzinfo=UTC),
+    )
+
+    by_code = {item.measure_code: item for item in record.measures}
+    non_applicable = [item for item in record.measures if not item.applicable]
+    check(len(non_applicable) > 0)
+    for item in non_applicable:
+        check(
+            item.required_level is None,
+            f"{item.measure_code} no aplica pero reporta required_level={item.required_level}",
+        )
+        check(
+            item.required_reinforcements == (),
+            f"{item.measure_code} no aplica pero exige {item.required_reinforcements}",
+        )
+
+    mp_s_4 = by_code["mp.s.4"]
+    check(not mp_s_4.applicable)
+    check(mp_s_4.decision_basis["system_level"] == "bajo")
+    check(mp_s_4.decision_basis["table_cell"] == "n.a.")
+
+    op_acc_5 = by_code["op.acc.5"]
+    check(not op_acc_5.applicable)
+    check(op_acc_5.decision_basis["basis"] == "profile_exclusion")
+    check(op_acc_5.decision_basis["system_level"] == "alto")
+
+    org_1 = by_code["org.1"]
+    check(org_1.applicable)
+    check(org_1.required_level is DimensionLevel.ALTO)
